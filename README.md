@@ -176,6 +176,15 @@ capstone-dw-kelompok-09/
 
 Pastikan Git dan Python telah terpasang. Jalankan perintah berikut dari terminal.
 
+```bash
+git clone [https://github.com/dimssrmdn01/capstone-dw-kelompok-09.git](https://github.com/dimssrmdn01/capstone-dw-kelompok-09.git) && cd capstone-dw-kelompok-09
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scriptsctivate
+pip install -r requirements.txt
+python unduh_data.py --kasus 9
+python pipeline.py
+python -m src.common.skema data/silver/silver.parquet
+```
+
 ### 1. Clone repository
 
 ```bash
