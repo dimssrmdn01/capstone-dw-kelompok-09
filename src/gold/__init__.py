@@ -1,12 +1,11 @@
-﻿"""Tahap 4-6: seleksi, pembentukan panel, integrasi nasional, dan penyimpanan Gold."""
+"""Tahap 4-6: seleksi, pembentukan panel, integrasi nasional, dan penyimpanan Gold."""
 
-import sqlite3
 import pandas as pd
 
 from src import konfigurasi as K
 from src.laporan import ROOT
 from src.silver import grid
-from src.gold import seleksi
+from src.gold import penyimpanan, seleksi
 from src.gold.integrasi_nasional import (
     buat_tabel_nasional_dari_silver,
     buat_tabel_rekonsiliasi,
@@ -24,11 +23,13 @@ def jalankan(silver):
     # 2. Bentuk grid kelengkapan wilayah dan periode.
     grid_lengkap = grid.bentuk_grid(silver, {})
 
-    # 3. Gabungkan observasi terpilih ke grid provinsi.
+    # 3. Gabungkan observasi terpilih ke grid provinsi beserta jejak asal Silver.
+    kolom_jejak = [k for k in ["rincian", "_berkas_raw", "_sha256_raw"] if k in observasi.columns]
     kolom_nilai = [
         "seri_kode", "wilayah_kode", "periode", "nilai",
         "satuan", "sumber", "anomaly_flag",
         "kategori_anomali", "tindakan_anomali", "bukti_anomali",
+        *kolom_jejak,
     ]
     nilai = observasi[
         observasi["wilayah_kode"].isin(
@@ -48,6 +49,11 @@ def jalankan(silver):
         how="left",
         validate="one_to_one",
     )
+
+    # Pastikan satuan seragam per indikator sebelum panel dibentuk.
+    satuan_ganda = panel.dropna(subset=["satuan"]).groupby("seri_kode")["satuan"].nunique()
+    if (satuan_ganda > 1).any():
+        raise ValueError(f"Satuan tidak seragam pada indikator: {satuan_ganda[satuan_ganda > 1].to_dict()}")
 
     panel["anomaly_flag"] = panel["anomaly_flag"].fillna(False).astype(bool)
     for kolom in ["kategori_anomali", "tindakan_anomali", "bukti_anomali"]:
@@ -77,18 +83,16 @@ def jalankan(silver):
         "panel_provinsi": panel,
         "panel_provinsi_lebar": panel_lebar,
         "grid_kelengkapan": grid_lengkap,
-        "nasional": nasional.reset_index(),
+        "nasional": nasional,
         "rekonsiliasi_nasional": rekonsiliasi,
     }
 
     for nama, df in tabel.items():
         df.to_parquet(folder / f"{nama}.parquet", index=False)
 
-    # 7. Simpan seluruh tabel Gold ke SQLite.
-    db_path = folder / "gold.sqlite"
-    with sqlite3.connect(db_path) as conn:
-        for nama, df in tabel.items():
-            df.to_sql(nama, conn, if_exists="replace", index=False)
+    # 7. Simpan Silver dan seluruh tabel Gold ke SQLite berkunci primer (DDL: src/gold/skema.sql).
+    #    Jumlah baris SQL dicocokkan dengan Parquet; pipeline berhenti bila berbeda.
+    penyimpanan.simpan({"silver": silver, **tabel})
 
     print(f"Gold: {len(observasi):,} observasi terpilih")
     print(f"Gold: {len(panel):,} sel panel provinsi")
